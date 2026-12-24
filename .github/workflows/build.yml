@@ -1,5 +1,3 @@
-Build
- · YML
 name: Build Agora v7a
 on: workflow_dispatch
 jobs:
@@ -46,5 +44,5 @@ jobs:
         with:
           name: agora-v7a
           path: app/build/outputs/apk/fdroid/release/*.apk
- 
+
 
