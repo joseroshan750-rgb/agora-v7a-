@@ -1,0 +1,50 @@
+Build
+ · YML
+name: Build Agora v7a
+on: workflow_dispatch
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: newo-ether/Agora
+          ref: v2.4.1
+          submodules: recursive
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: "platform-tools ndk;28.2.13676358"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Change to v7a
+        run: |
+          python3 - <<'PY'
+          import pathlib, re
+          g = pathlib.Path('app/build.gradle.kts')
+          s = g.read_text()
+          def swap(a, b):
+              global s
+              assert a in s, a
+              s = s.replace(a, b, 1)
+          swap('listOf("arm64-v8a")', 'listOf("armeabi-v7a")')
+          swap('"agora_llama", "agora_proot"', '"agora_proot"')
+          swap('useLegacyPackaging = true', 'useLegacyPackaging = true\n            pickFirsts += "**/libonnxruntime.so"')
+          g.write_text(s)
+          c = pathlib.Path('app/src/main/cpp/CMakeLists.txt')
+          c.write_text('cmake_minimum_required(VERSION 3.22)\n'
+              'project("agora_proot" LANGUAGES C CXX)\n'
+              'add_library(agora_proot SHARED proot_jni.cpp atomic_file_jni.cpp\n'
+              '    managed_directory_files.cpp managed_directory_jni.cpp)\n')
+          PY
+      - run: bash ./.github/fetch-sherpa-aar.sh
+      - run: chmod +x gradlew && ./gradlew assembleFdroidRelease
+      - uses: actions/upload-artifact@v4
+        with:
+          name: agora-v7a
+          path: app/build/outputs/apk/fdroid/release/*.apk
+ 
+
