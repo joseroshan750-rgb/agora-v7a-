@@ -37,6 +37,16 @@ jobs:
               'project("agora_proot" LANGUAGES C CXX)\n'
               'add_library(agora_proot SHARED proot_jni.cpp atomic_file_jni.cpp\n'
               '    managed_directory_files.cpp managed_directory_jni.cpp)\n')
+          api = 'app/src/main/java/com/newoether/agora/api/'
+          def patch(name, a, b):
+              f = pathlib.Path(api + name)
+              t = f.read_text()
+              assert a in t, a
+              f.write_text(t.replace(a, b))
+          for n in ('LlamaEngine.kt', 'LlamaChatEngine.kt'):
+              patch(n, 'System.loadLibrary("agora_llama")', 'runCatching { System.loadLibrary("agora_llama") }')
+          patch('LocalModelRuntime.kt', '!LlamaEngine.initializeBackends(canonicalDirectory)',
+                'runCatching { LlamaEngine.initializeBackends(canonicalDirectory) }.getOrDefault(false) != true')
           PY
       - run: bash ./.github/fetch-sherpa-aar.sh
       - run: chmod +x gradlew && ./gradlew assembleFdroidRelease
@@ -44,5 +54,3 @@ jobs:
         with:
           name: agora-v7a
           path: app/build/outputs/apk/fdroid/release/*.apk
-
-
