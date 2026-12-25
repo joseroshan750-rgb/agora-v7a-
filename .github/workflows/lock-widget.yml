@@ -1,0 +1,79 @@
+name: Build Clock Widget
+on: workflow_dispatch
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: mine
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Create the app
+        run: |
+          mkdir -p app/src/main/java/my/clock app/src/main/res/{layout,xml,font}
+          cp mine/baloo2-bold.ttf app/src/main/res/font/clock.ttf
+          cat > settings.gradle <<'X'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          include ':app'
+          X
+          cat > build.gradle <<'X'
+          plugins { id 'com.android.application' version '8.7.3' apply false }
+          X
+          cat > app/build.gradle <<'X'
+          plugins { id 'com.android.application' }
+          android {
+              namespace 'my.clock'
+              compileSdk 35
+              defaultConfig { applicationId 'my.clock'; minSdk 26; targetSdk 35; versionCode 1; versionName '1' }
+          }
+          X
+          cat > app/src/main/AndroidManifest.xml <<'X'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <application android:label="My Clock">
+              <receiver android:name=".Clock" android:exported="true">
+                <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+                <meta-data android:name="android.appwidget.provider" android:resource="@xml/clock"/>
+              </receiver>
+            </application>
+          </manifest>
+          X
+          cat > app/src/main/java/my/clock/Clock.java <<'X'
+          package my.clock;
+          import android.appwidget.*;
+          import android.content.Context;
+          import android.widget.RemoteViews;
+          public class Clock extends AppWidgetProvider {
+              @Override public void onUpdate(Context c, AppWidgetManager m, int[] ids) {
+                  m.updateAppWidget(ids, new RemoteViews(c.getPackageName(), R.layout.clock));
+              }
+          }
+          X
+          cat > app/src/main/res/xml/clock.xml <<'X'
+          <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+              android:minWidth="250dp" android:minHeight="110dp" android:resizeMode="horizontal|vertical"
+              android:initialLayout="@layout/clock" android:updatePeriodMillis="0"/>
+          X
+          cat > app/src/main/res/layout/clock.xml <<'X'
+          <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+              android:layout_width="match_parent" android:layout_height="match_parent"
+              android:orientation="vertical" android:gravity="center_vertical" android:paddingStart="12dp">
+            <TextClock android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:format12Hour="EEE, d MMM" android:format24Hour="EEE, d MMM"
+                android:textColor="#8BD6B5" android:textSize="18sp"/>
+            <TextClock android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:format12Hour="h:mm" android:format24Hour="h:mm" android:fontFamily="@font/clock"
+                android:textColor="#8BD6B5" android:textSize="96sp" android:includeFontPadding="false"/>
+          </LinearLayout>
+          X
+      - run: gradle assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: clock-widget
+          path: app/build/outputs/apk/debug/*.apk
