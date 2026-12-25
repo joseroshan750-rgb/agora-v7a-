@@ -36,9 +36,15 @@ jobs:
           X
           cat > app/src/main/AndroidManifest.xml <<'X'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <uses-permission android:name="android.permission.USE_EXACT_ALARM"/>
+            <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32"/>
             <application android:label="My Clock">
               <receiver android:name=".Clock" android:exported="true">
-                <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+                <intent-filter>
+                  <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+                  <action android:name="android.intent.action.TIME_SET"/>
+                  <action android:name="android.intent.action.TIMEZONE_CHANGED"/>
+                </intent-filter>
                 <meta-data android:name="android.appwidget.provider" android:resource="@xml/clock"/>
               </receiver>
             </application>
@@ -46,12 +52,53 @@ jobs:
           X
           cat > app/src/main/java/my/clock/Clock.java <<'X'
           package my.clock;
+          import android.app.*;
           import android.appwidget.*;
-          import android.content.Context;
+          import android.content.*;
+          import android.graphics.*;
           import android.widget.RemoteViews;
+          import java.text.SimpleDateFormat;
+          import java.util.*;
           public class Clock extends AppWidgetProvider {
-              @Override public void onUpdate(Context c, AppWidgetManager m, int[] ids) {
-                  m.updateAppWidget(ids, new RemoteViews(c.getPackageName(), R.layout.clock));
+              static final String TICK = "my.clock.TICK";
+
+              @Override public void onReceive(Context c, Intent i) {
+                  super.onReceive(c, i);
+                  String a = i.getAction();
+                  if (TICK.equals(a) || Intent.ACTION_TIME_CHANGED.equals(a) || Intent.ACTION_TIMEZONE_CHANGED.equals(a)) draw(c);
+              }
+              @Override public void onUpdate(Context c, AppWidgetManager m, int[] ids) { draw(c); }
+              @Override public void onDisabled(Context c) { c.getSystemService(AlarmManager.class).cancel(tick(c)); }
+
+              static PendingIntent tick(Context c) {
+                  return PendingIntent.getBroadcast(c, 0, new Intent(c, Clock.class).setAction(TICK),
+                          PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+              }
+
+              static void draw(Context c) {
+                  AppWidgetManager m = AppWidgetManager.getInstance(c);
+                  int[] ids = m.getAppWidgetIds(new ComponentName(c, Clock.class));
+                  if (ids.length == 0) return;
+
+                  Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+                  p.setTypeface(c.getResources().getFont(R.font.clock));
+                  p.setTextSize(96 * c.getResources().getDisplayMetrics().density);
+                  p.setColor(0xFF8BD6B5);
+                  String time = new SimpleDateFormat("h:mm", Locale.US).format(new Date());
+                  Rect r = new Rect();
+                  p.getTextBounds("0123456789:", 0, 11, r);
+                  Bitmap b = Bitmap.createBitmap((int) Math.ceil(p.measureText(time)), r.height() + 4, Bitmap.Config.ARGB_8888);
+                  new Canvas(b).drawText(time, 0, 2 - r.top, p);
+
+                  RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.clock);
+                  v.setImageViewBitmap(R.id.time, b);
+                  v.setContentDescription(R.id.time, time);
+                  m.updateAppWidget(ids, v);
+
+                  long next = (System.currentTimeMillis() / 60000 + 1) * 60000;
+                  AlarmManager am = c.getSystemService(AlarmManager.class);
+                  if (android.os.Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()) am.setExact(AlarmManager.RTC, next, tick(c));
+                  else am.set(AlarmManager.RTC, next, tick(c));
               }
           }
           X
@@ -67,9 +114,8 @@ jobs:
             <TextClock android:layout_width="wrap_content" android:layout_height="wrap_content"
                 android:format12Hour="EEE, d MMM" android:format24Hour="EEE, d MMM"
                 android:textColor="#8BD6B5" android:textSize="18sp"/>
-            <TextClock android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:format12Hour="h:mm" android:format24Hour="h:mm" android:fontFamily="@font/clock"
-                android:textColor="#8BD6B5" android:textSize="96sp" android:includeFontPadding="false"/>
+            <ImageView android:id="@+id/time" android:layout_width="wrap_content" android:layout_height="0dp"
+                android:layout_weight="1" android:adjustViewBounds="true" android:scaleType="fitStart"/>
           </LinearLayout>
           X
       - run: gradle assembleDebug
