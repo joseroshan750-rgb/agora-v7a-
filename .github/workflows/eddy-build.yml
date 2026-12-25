@@ -83,6 +83,9 @@ jobs:
           }
           ''')
 
+          # Text size slider in 5% steps
+          patch(J + 'settings/AppearanceSettings.kt', '75f..200f, steps = 4,', '75f..200f, steps = 24,')
+
           # Sign it, and install beside the normal Eddy
           patch('app/build.gradle.kts', 'isMinifyEnabled = true',
               'signingConfig = signingConfigs.getByName("debug")\n'
