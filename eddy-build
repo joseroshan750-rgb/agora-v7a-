@@ -1,0 +1,92 @@
+name: Build Eddy Figtree
+on: workflow_dispatch
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: arcbaseproject/Eddy
+          ref: v0.6.51-beta
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+      - run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+      - name: Get the Figtree font
+        run: |
+          mkdir -p app/src/main/res/font
+          curl -fL -o app/src/main/res/font/figtree.ttf 'https://raw.githubusercontent.com/google/fonts/main/ofl/figtree/Figtree%5Bwght%5D.ttf'
+      - name: Use the font
+        run: |
+          python3 - <<'PY'
+          import pathlib, re
+          J = 'app/src/main/java/app/eddy/browser/'
+          def patch(path, a, b):
+              f = pathlib.Path(path)
+              t = f.read_text()
+              assert a in t, a
+              f.write_text(t.replace(a, b, 1))
+
+          # App interface
+          t = J + 'ui/theme/Type.kt'
+          patch(t, 'import androidx.compose.material3.Typography',
+              'import androidx.compose.material3.Typography\n'
+              'import androidx.compose.ui.text.ExperimentalTextApi\n'
+              'import androidx.compose.ui.text.font.Font\n'
+              'import androidx.compose.ui.text.font.FontFamily\n'
+              'import androidx.compose.ui.text.font.FontVariation\n'
+              'import app.eddy.browser.R')
+          patch(t, 'private val base = Typography()',
+              '@OptIn(ExperimentalTextApi::class)\n'
+              'private val Figtree = FontFamily(listOf(400, 500, 600, 700).map {\n'
+              '    Font(R.font.figtree, FontWeight(it), variationSettings = FontVariation.Settings(FontVariation.weight(it)))\n'
+              '})\n\n'
+              'private val base = Typography().let { d ->\n'
+              '    fun TextStyle.f() = copy(fontFamily = Figtree)\n'
+              '    d.copy(\n'
+              + ''.join(f'        {s}{z} = d.{s}{z}.f(),\n'
+                  for s in ('display', 'headline', 'title', 'body', 'label')
+                  for z in ('Large', 'Medium', 'Small'))
+              + '    )\n}')
+          patch(t, 'val UrlTextStyle = TextStyle(', 'val UrlTextStyle = TextStyle(fontFamily = Figtree, ')
+
+          # Web pages
+          c = J + 'browser/EddyWebViewClient.kt'
+          patch(c, 'override fun onPageCommitVisible(view: WebView, url: String) {',
+              'override fun onPageCommitVisible(view: WebView, url: String) {\n        applyFigtree(view)')
+          patch(c, 'if (url.startsWith(ERROR_SCHEME)) return\n        tab.isLoading = false',
+              'if (url.startsWith(ERROR_SCHEME)) return\n        applyFigtree(view)\n        tab.isLoading = false')
+          f = pathlib.Path(c)
+          f.write_text(f.read_text() + '''
+          private var figtreeScript: String? = null
+
+          private fun applyFigtree(view: WebView) {
+              val script = figtreeScript ?: run {
+                  val bytes = view.context.resources.openRawResource(app.eddy.browser.R.font.figtree).use { it.readBytes() }
+                  val data = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+                  ("(function(){if(window.__figtree)return;window.__figtree=1;" +
+                      "var b=Uint8Array.from(atob('" + data + "'),function(c){return c.charCodeAt(0)});" +
+                      "var f=new FontFace('EddyFigtree',b,{weight:'300 900'});document.fonts.add(f);f.load();" +
+                      "var s=new CSSStyleSheet();" +
+                      "s.replaceSync(':is(body,p,a,span,div,li,td,th,h1,h2,h3,h4,h5,h6,button,input,textarea,select,label)" +
+                      ":not([class*=icon]):not([class*=material]){font-family:EddyFigtree,sans-serif!important}');" +
+                      "document.adoptedStyleSheets=[...document.adoptedStyleSheets,s];})()").also { figtreeScript = it }
+              }
+              view.evaluateJavascript(script, null)
+          }
+          ''')
+
+          # Sign it, and install beside the normal Eddy
+          patch('app/build.gradle.kts', 'isMinifyEnabled = true',
+              'signingConfig = signingConfigs.getByName("debug")\n'
+              '            applicationIdSuffix = ".figtree"\n'
+              '            isMinifyEnabled = true')
+          PY
+      - run: ./gradlew --no-daemon :app:assembleRelease
+      - uses: actions/upload-artifact@v7
+        with:
+          name: eddy-figtree
+          path: app/build/outputs/apk/release/*.apk
