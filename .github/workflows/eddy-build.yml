@@ -15,10 +15,14 @@ jobs:
           java-version: 21
       - uses: gradle/actions/setup-gradle@v6
       - run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
-      - name: Get the Figtree font
+      - uses: actions/checkout@v7
+        with:
+          path: mine
+      - name: Get my font
         run: |
           mkdir -p app/src/main/res/font
-          curl -fL -o app/src/main/res/font/figtree.ttf 'https://raw.githubusercontent.com/google/fonts/main/ofl/figtree/Figtree%5Bwght%5D.ttf'
+          cp mine/SF-Pro-Rounded-Semibold.ttf app/src/main/res/font/figtree.ttf
+          rm -rf mine
       - name: Use the font
         run: |
           python3 - <<'PY'
@@ -69,7 +73,7 @@ jobs:
                   val data = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
                   ("(function(){if(window.__figtree)return;window.__figtree=1;" +
                       "var b=Uint8Array.from(atob('" + data + "'),function(c){return c.charCodeAt(0)});" +
-                      "var f=new FontFace('EddyFigtree',b,{weight:'300 900'});document.fonts.add(f);f.load();" +
+                      "var f=new FontFace('EddyFigtree',b,{weight:'400'});document.fonts.add(f);f.load();" +
                       "var s=new CSSStyleSheet();" +
                       "s.replaceSync(':is(body,p,a,span,div,li,td,th,h1,h2,h3,h4,h5,h6,button,input,textarea,select,label)" +
                       ":not([class*=icon]):not([class*=material]){font-family:EddyFigtree,sans-serif!important}');" +
